@@ -368,7 +368,7 @@ function fallbackSolve(cube) {
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 const ids = readdirSync(I).sort();
-let pool = 230000000; // global node budget across all cubes (deterministic work bound)
+let pool = 190000000; // global node budget across all cubes (deterministic work bound)
 for (let idx = 0; idx < ids.length; idx++) {
   const id = ids[idx];
   const cube = parseCube(readFileSync(join(I, id, 'cube.txt'), 'utf8').trim());
