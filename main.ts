@@ -1,7 +1,9 @@
-// Rubik's cube solver: two-phase search with a sorted G1-endpoint pool, tail search and an
-// inverse pass, all budgeted by node counts (deterministic). Pruning tables are generated at
-// startup by BFS over coordinate projections. Reads MAKEFUN_INPUT_DIR/<id>/cube.txt (Kociemba
-// facelet string), writes MAKEFUN_OUTPUT_DIR/<id>/solution.txt (HTM move string).
+// Rubik's cube solver v2: two-phase search with a sorted G1-endpoint pool, tail search and
+// an inverse pass; cubes that stay at 19+ moves get fresh decompositions on two rotated
+// frames (the G1 axis moved onto R/L and onto F/B by whole-cube rotation conjugation).
+// All budgets are node counts (deterministic). Pruning tables are generated at startup by
+// BFS over coordinate projections. Reads MAKEFUN_INPUT_DIR/<id>/cube.txt (Kociemba facelet
+// string), writes MAKEFUN_OUTPUT_DIR/<id>/solution.txt (HTM move string).
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -364,21 +366,70 @@ function fallbackSolve(cube) {
   return [];
 }
 
+// ---------- three-axis frames (rotations derived + verified in axis.mjs) ----------
+const PA = [42,39,36,43,40,37,44,41,38,6,3,0,7,4,1,8,5,2,24,21,18,25,22,19,26,23,20,15,12,9,16,13,10,17,14,11,33,30,27,34,31,28,35,32,29,47,50,53,46,49,52,45,48,51];
+const PB = [53,52,51,50,49,48,47,46,45,11,14,17,10,13,16,9,12,15,0,1,2,3,4,5,6,7,8,18,19,20,21,22,23,24,25,26,42,39,36,43,40,37,44,41,38,35,34,33,32,31,30,29,28,27];
+const RNA = 'RDFLUB';
+const RNB = 'FRDBLU';
+const INV_MPA = [12,13,14,0,1,2,6,7,8,3,4,5,9,10,11,15,16,17];
+const INV_MPB = [15,16,17,3,4,5,0,1,2,6,7,8,12,13,14,9,10,11];
+function rotateString(s, P, RN) {
+  const out = new Array(54);
+  for (let j = 0; j < 54; j++) out[j] = RN[FACES.indexOf(s[P[j]])];
+  return out.join('');
+}
+function solveStringV2(s, mainBudget, reserveBudget) {
+  // Tier 1: exactly the v1 search on the identity frame.
+  let best = null;
+  try { best = solveCube(parseCube(s), mainBudget); } catch { /* tier 2 may still work */ }
+  // Tier 2: fresh decompositions on the two rotated frames, only for hard cubes (19+).
+  if ((!best || best.length >= 19) && reserveBudget > 0) {
+    const frames = [
+      { cube: parseCube(rotateString(s, PA, RNA)), inv: INV_MPA },
+      { cube: parseCube(rotateString(s, PB, RNB)), inv: INV_MPB },
+    ];
+    const plan = [
+      { f: 0, flip: false, share: 0.35 }, { f: 0, flip: true, share: 0.25 },
+      { f: 1, flip: false, share: 0.25 }, { f: 1, flip: true, share: 0.15 },
+    ];
+    for (const p of plan) {
+      if (best && best.length <= 17) break;
+      const sub = Math.max(2000000, Math.floor(reserveBudget * p.share));
+      try {
+        const fr = frames[p.f];
+        const r = solveOne(p.flip ? invertCube(fr.cube) : fr.cube, sub);
+        let cand = p.flip ? invertSolution(r.moves) : r.moves;
+        if (fr.inv) cand = cand.map((m) => fr.inv[m]);
+        if (!best || cand.length < best.length) best = cand;
+      } catch { /* pass failed */ }
+    }
+  }
+  if (!best) throw new Error('no solution');
+  return best;
+}
+
+
+
 // ---------- main ----------
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 const ids = readdirSync(I).sort();
 let pool = 190000000; // global node budget across all cubes (deterministic work bound)
+let rpool = 36000000; // reserve budget for the rotated-frame passes on hard cubes
 for (let idx = 0; idx < ids.length; idx++) {
   const id = ids[idx];
-  const cube = parseCube(readFileSync(join(I, id, 'cube.txt'), 'utf8').trim());
+  const s = readFileSync(join(I, id, 'cube.txt'), 'utf8').trim();
   const left = ids.length - idx;
   const budget = Math.max(8000000, Math.min(55000000, Math.floor((pool / left) * 1.6)));
+  const reserve = Math.max(0, Math.min(25000000, Math.floor((rpool / left) * 1.6)));
   const before = nodesUsed;
   let sol;
-  try { sol = solveCube(cube, budget); } catch { sol = fallbackSolve(cube); }
-  pool -= (nodesUsed - before);
+  try { sol = solveStringV2(s, budget, reserve); } catch { sol = fallbackSolve(parseCube(s)); }
+  const used = nodesUsed - before;
+  pool -= Math.min(used, budget + reserve);
   if (pool < 0) pool = 0;
+  rpool -= Math.max(0, Math.min(used, reserve));
+  if (rpool < 0) rpool = 0;
   mkdirSync(join(O, id), { recursive: true });
   writeFileSync(join(O, id, 'solution.txt'), sol.map(moveName).join(' ') + '\n');
 }

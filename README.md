@@ -19,5 +19,11 @@ How it works:
 - All budgets are search-node counts, never wall clock, so two runs produce
   byte-identical output. A global node budget is shared across the 10 cubes of a set.
 
-On the kit's practice set it scores 692,912 with the official scorer (house baseline
-564,967), solving in 16–21 moves, in about 27 seconds total for the set.
+Version 2 adds fresh decompositions for hard cubes: when the identity frame stalls
+at 19+ moves, the cube is rotated as a whole so the G1 axis lands on R/L and then on
+F/B (rotation conjugation, with the move mapping derived and verified against the
+kit's cube model), and the search runs again on those frames with a shared reserve
+budget. On the kit's practice set v2 scores 720,319 with the official scorer (house
+baseline 564,967; v1 scored 692,912), solving in 16–20 moves, in about 33 seconds
+total for the set; on random sets from the generator's distribution it averages
+about 765,000.
