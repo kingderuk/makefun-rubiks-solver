@@ -378,23 +378,27 @@ function rotateString(s, P, RN) {
   for (let j = 0; j < 54; j++) out[j] = RN[FACES.indexOf(s[P[j]])];
   return out.join('');
 }
+let lastTier2 = 0;
 function solveStringV2(s, mainBudget, reserveBudget) {
+  lastTier2 = 0;
   // Tier 1: exactly the v1 search on the identity frame.
   let best = null;
   try { best = solveCube(parseCube(s), mainBudget); } catch { /* tier 2 may still work */ }
   // Tier 2: fresh decompositions on the two rotated frames, only for hard cubes (19+).
-  if ((!best || best.length >= 19) && reserveBudget > 0) {
+  let tier2Mark = -1;
+  if ((!best || best.length >= 20) && reserveBudget > 0) {
+    tier2Mark = nodesUsed;
     const frames = [
       { cube: parseCube(rotateString(s, PA, RNA)), inv: INV_MPA },
       { cube: parseCube(rotateString(s, PB, RNB)), inv: INV_MPB },
     ];
     const plan = [
-      { f: 0, flip: false, share: 0.35 }, { f: 0, flip: true, share: 0.25 },
-      { f: 1, flip: false, share: 0.25 }, { f: 1, flip: true, share: 0.15 },
+      { f: 0, flip: false, share: 0.35 }, { f: 1, flip: true, share: 0.35 },
+      { f: 0, flip: true, share: 0.15 }, { f: 1, flip: false, share: 0.15 },
     ];
     for (const p of plan) {
       if (best && best.length <= 17) break;
-      const sub = Math.max(2000000, Math.floor(reserveBudget * p.share));
+      const sub = Math.max(600000, Math.floor(reserveBudget * p.share));
       try {
         const fr = frames[p.f];
         const r = solveOne(p.flip ? invertCube(fr.cube) : fr.cube, sub);
@@ -404,6 +408,7 @@ function solveStringV2(s, mainBudget, reserveBudget) {
       } catch { /* pass failed */ }
     }
   }
+  if (tier2Mark >= 0) lastTier2 = nodesUsed - tier2Mark;
   if (!best) throw new Error('no solution');
   return best;
 }
@@ -414,21 +419,21 @@ function solveStringV2(s, mainBudget, reserveBudget) {
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 const ids = readdirSync(I).sort();
-let pool = 190000000; // global node budget across all cubes (deterministic work bound)
-let rpool = 36000000; // reserve budget for the rotated-frame passes on hard cubes
+let pool = 140000000; // global node budget across all cubes (deterministic work bound)
+let rpool = 16000000; // reserve budget for the rotated-frame passes on hard cubes
 for (let idx = 0; idx < ids.length; idx++) {
   const id = ids[idx];
   const s = readFileSync(join(I, id, 'cube.txt'), 'utf8').trim();
   const left = ids.length - idx;
-  const budget = Math.max(8000000, Math.min(55000000, Math.floor((pool / left) * 1.6)));
-  const reserve = Math.max(0, Math.min(25000000, Math.floor((rpool / left) * 1.6)));
+  const budget = Math.max(8000000, Math.min(36000000, Math.floor((pool / left) * 1.6)));
+  const reserve = Math.max(0, Math.min(5500000, Math.floor((rpool / left) * 1.6)));
   const before = nodesUsed;
   let sol;
   try { sol = solveStringV2(s, budget, reserve); } catch { sol = fallbackSolve(parseCube(s)); }
   const used = nodesUsed - before;
-  pool -= Math.min(used, budget + reserve);
+  pool -= (used - lastTier2);
   if (pool < 0) pool = 0;
-  rpool -= Math.max(0, Math.min(used, reserve));
+  rpool -= lastTier2;
   if (rpool < 0) rpool = 0;
   mkdirSync(join(O, id), { recursive: true });
   writeFileSync(join(O, id, 'solution.txt'), sol.map(moveName).join(' ') + '\n');
