@@ -386,7 +386,7 @@ function solveStringV2(s, mainBudget, reserveBudget) {
   try { best = solveCube(parseCube(s), mainBudget); } catch { /* tier 2 may still work */ }
   // Tier 2: fresh decompositions on the two rotated frames, only for hard cubes (19+).
   let tier2Mark = -1;
-  if ((!best || best.length >= 20) && reserveBudget > 0) {
+  if ((!best || best.length >= 19) && reserveBudget > 0) {
     tier2Mark = nodesUsed;
     const frames = [
       { cube: parseCube(rotateString(s, PA, RNA)), inv: INV_MPA },
@@ -420,13 +420,13 @@ const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 const ids = readdirSync(I).sort();
 let pool = 140000000; // global node budget across all cubes (deterministic work bound)
-let rpool = 16000000; // reserve budget for the rotated-frame passes on hard cubes
+let rpool = 26000000; // reserve budget for the rotated-frame passes on hard cubes
 for (let idx = 0; idx < ids.length; idx++) {
   const id = ids[idx];
   const s = readFileSync(join(I, id, 'cube.txt'), 'utf8').trim();
   const left = ids.length - idx;
   const budget = Math.max(8000000, Math.min(36000000, Math.floor((pool / left) * 1.6)));
-  const reserve = Math.max(0, Math.min(5500000, Math.floor((rpool / left) * 1.6)));
+  const reserve = Math.max(0, Math.min(6500000, Math.floor(rpool / left)));
   const before = nodesUsed;
   let sol;
   try { sol = solveStringV2(s, budget, reserve); } catch { sol = fallbackSolve(parseCube(s)); }
