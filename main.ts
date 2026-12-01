@@ -379,12 +379,11 @@ function rotateString(s, P, RN) {
   return out.join('');
 }
 let lastTier2 = 0;
-function solveStringV2(s, mainBudget, reserveBudget) {
+function solveTier1(s, mainBudget) {
+  return solveCube(parseCube(s), mainBudget);
+}
+function solveTier2(s, best, reserveBudget) {
   lastTier2 = 0;
-  // Tier 1: exactly the v1 search on the identity frame.
-  let best = null;
-  try { best = solveCube(parseCube(s), mainBudget); } catch { /* tier 2 may still work */ }
-  // Tier 2: fresh decompositions on the two rotated frames, only for hard cubes (19+).
   let tier2Mark = -1;
   if ((!best || best.length >= 19) && reserveBudget > 0) {
     tier2Mark = nodesUsed;
@@ -393,8 +392,7 @@ function solveStringV2(s, mainBudget, reserveBudget) {
       { cube: parseCube(rotateString(s, PB, RNB)), inv: INV_MPB },
     ];
     const plan = [
-      { f: 0, flip: false, share: 0.35 }, { f: 1, flip: true, share: 0.35 },
-      { f: 0, flip: true, share: 0.15 }, { f: 1, flip: false, share: 0.15 },
+      { f: 0, flip: false, share: 0.5 }, { f: 1, flip: true, share: 0.5 },
     ];
     for (const p of plan) {
       if (best && best.length <= 17) break;
@@ -420,21 +418,33 @@ const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 const ids = readdirSync(I).sort();
 let pool = 140000000; // global node budget across all cubes (deterministic work bound)
-let rpool = 26000000; // reserve budget for the rotated-frame passes on hard cubes
+let rpool = 30000000; // planning pool for the rotated-frame passes on hard cubes
+const jobs = [];
 for (let idx = 0; idx < ids.length; idx++) {
   const id = ids[idx];
   const s = readFileSync(join(I, id, 'cube.txt'), 'utf8').trim();
   const left = ids.length - idx;
   const budget = Math.max(8000000, Math.min(36000000, Math.floor((pool / left) * 1.6)));
-  const reserve = Math.max(0, Math.min(6500000, Math.floor(rpool / left)));
   const before = nodesUsed;
-  let sol;
-  try { sol = solveStringV2(s, budget, reserve); } catch { sol = fallbackSolve(parseCube(s)); }
-  const used = nodesUsed - before;
-  pool -= (used - lastTier2);
+  let sol = null;
+  try { sol = solveTier1(s, budget); } catch { sol = null; }
+  pool -= (nodesUsed - before);
   if (pool < 0) pool = 0;
-  rpool -= lastTier2;
+  jobs.push({ id, s, sol });
+}
+const needy = jobs.filter((j) => !j.sol || j.sol.length >= 19)
+  .sort((x, y) => (y.sol ? y.sol.length : 99) - (x.sol ? x.sol.length : 99));
+for (const j of needy) {
+  if (nodesUsed >= 152000000) break;
+  const reserve = Math.max(0, Math.min(3000000, rpool));
+  const before = nodesUsed;
+  try { j.sol = solveTier2(j.s, j.sol, reserve); } catch { /* keep tier-1 result */ }
+  rpool -= (nodesUsed - before);
   if (rpool < 0) rpool = 0;
-  mkdirSync(join(O, id), { recursive: true });
-  writeFileSync(join(O, id, 'solution.txt'), sol.map(moveName).join(' ') + '\n');
+}
+for (const j of jobs) {
+  let sol = j.sol;
+  if (!sol) sol = fallbackSolve(parseCube(j.s));
+  mkdirSync(join(O, j.id), { recursive: true });
+  writeFileSync(join(O, j.id, 'solution.txt'), sol.map(moveName).join(' ') + '\n');
 }
